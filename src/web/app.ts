@@ -449,6 +449,7 @@ export function createWebApp(deps: WebDeps) {
     const devin = deps.guilds.devin(guildId);
     return {
       keyHint: devin?.apiKeyHint ?? null,
+      keyRejectedAt: devin?.keyRejectedAt ?? null,
       orgId: devin?.orgId ?? '',
       repos: (devin?.defaultRepos ?? []).join('\n'),
       userMap: Object.entries(devin?.userMap ?? {})
@@ -477,6 +478,7 @@ export function createWebApp(deps: WebDeps) {
     const orgId = field(form, 'org_id');
     const submitted: DevinForm = {
       keyHint: existing?.apiKeyHint ?? null,
+      keyRejectedAt: existing?.keyRejectedAt ?? null,
       orgId,
       repos: field(form, 'repos'),
       userMap: field(form, 'user_map'),

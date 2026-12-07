@@ -87,8 +87,15 @@ function setup() {
   const replaceKey = () => {
     current = { ...devin };
   };
-  const bridge = new Bridge({ devin: (guildId) => (guildId === 'g1' ? current : null), store, chat, ignorePrefix: '//' });
-  return { bridge, store, sent, members, threads, threadsOnMessage, started, forwarded, updates, polled, replaceKey, controls, deleted };
+  const keyStatus: string[] = [];
+  const bridge = new Bridge({
+    devin: (guildId) => (guildId === 'g1' ? current : null),
+    store,
+    chat,
+    ignorePrefix: '//',
+    onKeyStatus: (guildId, rejected) => keyStatus.push(`${guildId} ${rejected ? 'rejected' : 'ok'}`)
+  });
+  return { bridge, store, sent, members, threads, threadsOnMessage, started, forwarded, updates, polled, replaceKey, keyStatus, controls, deleted };
 }
 
 const opener = { discordId: '10', name: 'Admin' };
@@ -300,6 +307,7 @@ test('a rejected Devin key is logged once and its server is not polled again unt
     await t.bridge.syncAll();
     assert.deepEqual(t.polled, ['task-1', 'task-1', 'task-2']);
     assert.equal(errors.length, 1);
+    assert.deepEqual(t.keyStatus, ['g1 rejected', 'g1 ok']);
   } finally {
     console.error = originalError;
   }

@@ -322,6 +322,8 @@ export function pickerPage(session: WebSession, rows: PickerRow[], inviteAny: st
 
 export type DevinForm = {
   keyHint: string | null;
+  /** When Devin last rejected the saved key while updating tasks. */
+  keyRejectedAt: number | null;
   orgId: string;
   repos: string;
   userMap: string;
@@ -345,6 +347,7 @@ export function devinPage(
     body: html`<form class="card" method="post" action="/g/${guild.id}/devin">
       ${csrfField(session)}
       <h2>Devin connection</h2>
+      ${form.keyRejectedAt ? html`<p class="notice error">Devin rejected the saved key on ${utc(form.keyRejectedAt)} UTC: it has expired or been revoked. Tasks in this server aren't updated until you save a new key.</p>` : ''}
       <p class="muted">Use a service user key (Devin → Settings → Devin API → Service users) with permission to create, view and message sessions. Tasks are created by this service user.</p>
       ${canEdit ? '' : ADMIN_ONLY_NOTE}
       ${editable(canEdit, html`

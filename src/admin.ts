@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { statSync, statfsSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { IDLE_STOP_MS } from './bridge.ts';
 import { SCHEMA_VERSION } from './db.ts';
 import type { HostHealth, LoggedError, PruneStatus } from './health.ts';
 import { PRUNE_INTERVAL_MS, RETENTION_DAYS } from './retention.ts';
@@ -60,7 +61,8 @@ export type AdminStats = {
     servers7d: number;
     servers30d: number;
     withPr30d: number;
-    longRunning: number;
+    /** Active tasks with no activity for longer than the idle cutoff: Devin says they're working, or they weren't polled since. */
+    idlePolled: number;
     withoutServer: number;
     states: { label: string; count: number }[];
   };
@@ -106,8 +108,7 @@ export const LIMITS = {
   rssWarnBytes: 768 * MB,
   activeWarn: 200,
   errorsHourWarn: 1,
-  errorsHourBad: 50,
-  longRunningDays: 7
+  errorsHourBad: 50
 };
 
 function fileSize(path: string) {
@@ -176,11 +177,7 @@ export function collectAdminStats(deps: {
     servers7d: count(db, 'select count(distinct guild_id) as n from tasks where created_at >= ?', since7d),
     servers30d: count(db, 'select count(distinct guild_id) as n from tasks where created_at >= ?', since30d),
     withPr30d: count(db, "select count(*) as n from tasks where created_at >= ? and pull_requests != '[]'", since30d),
-    longRunning: count(
-      db,
-      'select count(*) as n from tasks where active = 1 and created_at < ?',
-      now - LIMITS.longRunningDays * DAY
-    ),
+    idlePolled: count(db, 'select count(*) as n from tasks where active = 1 and activity_at < ?', now - IDLE_STOP_MS),
     withoutServer: count(db, 'select count(*) as n from tasks where guild_id is null'),
     states: (
       db
@@ -387,8 +384,8 @@ export function adminWarnings(stats: AdminStats): Warning[] {
   if (tasks.active >= LIMITS.activeWarn) {
     warnings.push({ level: 'warn', text: `${tasks.active} tasks are active. Each one is polled from Devin every poll interval.` });
   }
-  if (tasks.longRunning) {
-    warnings.push({ level: 'warn', text: `${tasks.longRunning} active task${tasks.longRunning === 1 ? ' was' : 's were'} started over ${LIMITS.longRunningDays} days ago and ${tasks.longRunning === 1 ? 'is' : 'are'} still polled.` });
+  if (tasks.idlePolled) {
+    warnings.push({ level: 'warn', text: `${tasks.idlePolled} active task${tasks.idlePolled === 1 ? ' has' : 's have'} had no activity for over ${IDLE_STOP_MS / HOUR} hours and ${tasks.idlePolled === 1 ? 'is' : 'are'} still polled (Devin reports ${tasks.idlePolled === 1 ? 'it' : 'them'} as working, or ${tasks.idlePolled === 1 ? 'it hasn\'t' : 'they haven\'t'} been checked since).` });
   }
   if (tasks.withoutServer) {
     warnings.push({ level: 'warn', text: `${tasks.withoutServer} task${tasks.withoutServer === 1 ? ' has' : 's have'} no server; they are skipped until their server is found.` });

@@ -40,7 +40,8 @@ const bridge = new Bridge({
   devin,
   store: tasks,
   chat: discordChat(client),
-  ignorePrefix: IGNORE_PREFIX
+  ignorePrefix: IGNORE_PREFIX,
+  onKeyStatus: (guildId, rejected) => guilds.setDevinKeyRejected(guildId, rejected)
 });
 const bot = new Bot({ bridge, guilds, tasks, publicUrl: config.publicUrl, github: githubResolver(guilds, secrets) });
 

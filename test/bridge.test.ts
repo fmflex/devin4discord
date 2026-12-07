@@ -17,6 +17,7 @@ function setup() {
   const controls: string[] = [];
   const deleted = new Set<string>();
   const updates = new Map<string, TaskUpdate | Error>();
+  const polled: string[] = [];
   let nextTask = 1;
 
   const chat: ChatPort = {
@@ -73,6 +74,7 @@ function setup() {
       return { name: file.name, data: new TextEncoder().encode(`bytes of ${file.uuid}`) };
     },
     async getUpdate(taskId) {
+      polled.push(taskId);
       const update = updates.get(taskId);
       if (!update) throw new Error(`no update for ${taskId}`);
       if (update instanceof Error) throw update;
@@ -80,8 +82,13 @@ function setup() {
     }
   };
   const store = new TaskStore(openDatabase(':memory:'));
-  const bridge = new Bridge({ devin: (guildId) => (guildId === 'g1' ? devin : null), store, chat, ignorePrefix: '//' });
-  return { bridge, store, sent, members, threads, threadsOnMessage, started, forwarded, updates, controls, deleted };
+  let current = devin;
+  /** Like saving new Devin settings: the resolver hands out a new client. */
+  const replaceKey = () => {
+    current = { ...devin };
+  };
+  const bridge = new Bridge({ devin: (guildId) => (guildId === 'g1' ? current : null), store, chat, ignorePrefix: '//' });
+  return { bridge, store, sent, members, threads, threadsOnMessage, started, forwarded, updates, polled, replaceKey, controls, deleted };
 }
 
 const opener = { discordId: '10', name: 'Admin' };
@@ -237,6 +244,33 @@ test('brief Devin API outages are retried quietly and only logged as errors when
   } finally {
     console.error = originalError;
     console.warn = originalWarn;
+  }
+});
+
+test('a rejected Devin key is logged once and its server is not polled again until a new key is saved', async () => {
+  const t = setup();
+  await t.bridge.start({ kind: 'prompt', ...base, channelId: 'chan', task: 'a', attachments: [] });
+  await t.bridge.start({ kind: 'prompt', ...base, channelId: 'chan', task: 'b', attachments: [] });
+  const rejected = new DevinApiError('Devin API GET /sessions/x failed with 401: API key has expired or been revoked', 401);
+  for (const id of ['task-1', 'task-2']) t.updates.set(id, rejected);
+  const errors: unknown[] = [];
+  const originalError = console.error;
+  console.error = (...args) => errors.push(args);
+  try {
+    await t.bridge.syncAll();
+    await t.bridge.syncAll();
+    await t.bridge.syncAll();
+    assert.equal(errors.length, 1);
+    assert.deepEqual(t.polled, ['task-1']);
+    assert.equal(t.store.active().length, 2);
+    t.replaceKey();
+    t.updates.set('task-1', update({}));
+    t.updates.set('task-2', update({}));
+    await t.bridge.syncAll();
+    assert.deepEqual(t.polled, ['task-1', 'task-1', 'task-2']);
+    assert.equal(errors.length, 1);
+  } finally {
+    console.error = originalError;
   }
 });
 

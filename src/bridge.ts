@@ -21,7 +21,7 @@ import { controlId } from './triggers.ts';
 const TRANSIENT_FAILURES_BEFORE_ERROR = 3;
 
 /** A task that isn't working and has had no activity this long stops being polled until the next reply. */
-export const IDLE_STOP_MS = 7 * 24 * 60 * 60 * 1000;
+export const IDLE_STOP_MS = 24 * 60 * 60 * 1000;
 
 function isTransient(error: unknown) {
   return error instanceof DevinApiError && (error.status === 429 || error.status >= 500);

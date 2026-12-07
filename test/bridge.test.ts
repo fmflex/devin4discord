@@ -247,7 +247,7 @@ test('brief Devin API outages are retried quietly and only logged as errors when
   }
 });
 
-test('a task idle for a week stops being polled unless Devin is working, and a reply resumes it', async () => {
+test('a task idle for a day stops being polled unless Devin is working, and a reply resumes it', async () => {
   const t = setup();
   await t.bridge.start({ kind: 'prompt', ...base, channelId: 'chan', task: 'a', attachments: [] });
   await t.bridge.start({ kind: 'prompt', ...base, channelId: 'chan', task: 'b', attachments: [] });
@@ -278,7 +278,6 @@ test('a task idle for a week stops being polled unless Devin is working, and a r
   assert.deepEqual(t.sent, []);
 });
 
-||||||| 30b32ef
 test('a rejected Devin key is logged once and its server is not polled again until a new key is saved', async () => {
   const t = setup();
   await t.bridge.start({ kind: 'prompt', ...base, channelId: 'chan', task: 'a', attachments: [] });

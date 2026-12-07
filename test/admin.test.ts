@@ -28,7 +28,7 @@ function seed() {
   const now = Date.now();
   const add = (id: string, opener: string, ageDays: number, extra: Record<string, unknown> = {}) => {
     tasks.insert({ taskId: `t${id}`, guildId: G, threadId: `th${id}`, sourceMessageId: null, openerId: opener, title: 't', url: 'u' });
-    db.prepare('update tasks set created_at = ? where task_id = ?').run(now - ageDays * DAY, `t${id}`);
+    db.prepare('update tasks set created_at = ?, activity_at = ? where task_id = ?').run(now - ageDays * DAY, now - ageDays * DAY, `t${id}`);
     if (Object.keys(extra).length) tasks.update(`t${id}`, extra);
   };
   add('1', 'u1', 0.1);
@@ -60,7 +60,7 @@ test('admin stats count usage, servers and the database', () => {
   assert.equal(stats.tasks.active, 2);
   assert.equal(stats.tasks.sleeping, 1);
   assert.equal(stats.tasks.withPr30d, 1);
-  assert.equal(stats.tasks.longRunning, 1);
+  assert.equal(stats.tasks.idlePolled, 1);
   assert.equal(stats.daily.length, 31);
   assert.equal(stats.daily.reduce((sum, d) => sum + d.tasks, 0), 3);
   assert.deepEqual(stats.actions[0], { action: 'task.stop', count: 2 });
@@ -77,7 +77,7 @@ test('admin stats count usage, servers and the database', () => {
   assert.equal(stats.host.topErrors[0].count, 2, 'messages differing only in IDs are grouped');
   const texts = stats.warnings.map((w) => w.text).join('\n');
   assert.match(texts, /2 errors logged in the last hour/);
-  assert.match(texts, /1 active task was started over 7 days ago/);
+  assert.match(texts, /1 active task has had no activity for over 24 hours and is still polled/);
   assert.match(texts, /1 server removed the bot/);
   assert.doesNotMatch(texts, /not connected to Discord/);
 });

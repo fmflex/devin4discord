@@ -479,7 +479,16 @@ test('the Devin key is checked, stored encrypted and only shown as a hint', asyn
   const page = await (await t.request(`/g/${G}/devin`, { headers: { cookie: session } })).text();
   assert.match(page, /set, ends in …4f2a/);
   assert.doesNotMatch(page, /cog_live/);
+  assert.doesNotMatch(page, /Devin rejected the saved key/);
   assert.doesNotMatch(JSON.stringify(t.guilds.auditLog(G)), /cog_live/);
+
+  const updatedAt = t.guilds.devin(G)!.updatedAt;
+  t.guilds.setDevinKeyRejected(G, true, Date.UTC(2026, 11, 7, 13, 14, 21));
+  assert.equal(t.guilds.devin(G)!.updatedAt, updatedAt, 'the cached Devin client is kept');
+  const warned = await (await t.request(`/g/${G}/devin`, { headers: { cookie: session } })).text();
+  assert.match(warned, /Devin rejected the saved key on 2026-12-07 13:14:21 UTC/);
+  assert.equal((await post(t, `/g/${G}/devin`, session, { ...form, api_key: 'cog_live_secret_9b1c' })).status, 302);
+  assert.equal(t.guilds.devin(G)!.keyRejectedAt, null);
 });
 
 test('dev login is only enabled with NODE_ENV=development and DEV_LOGIN_GUILD_ID', async () => {

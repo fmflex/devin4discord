@@ -163,7 +163,9 @@ export const MIGRATIONS: string[] = [
   `alter table guilds add column mcp_disabled_tools text not null default '';`,
   // 12: when Devin or the thread last did something, so idle tasks stop being polled.
   `alter table tasks add column activity_at integer not null default 0;
-   update tasks set activity_at = created_at;`
+   update tasks set activity_at = created_at;`,
+  // 13: when the sync loop last saw Devin reject the server's key; cleared when settings are saved.
+  `alter table guild_devin add column key_rejected_at integer;`
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

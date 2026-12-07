@@ -111,17 +111,23 @@ export class Bridge {
    * returns a different client, i.e. a new key or settings were saved.
    */
   private readonly rejectedKeys = new Map<string, DevinApi>();
+  /** Servers whose key worked since start-up or since it was last rejected. */
+  private readonly acceptedKeys = new Set<string>();
+  private readonly onKeyStatus: (guildId: string, rejected: boolean) => void;
 
   constructor(options: {
     devin: DevinResolver;
     store: TaskStore;
     chat: ChatPort;
     ignorePrefix: string;
+    /** Told when a server's key is rejected, and when it works again, so the setup UI can say so. */
+    onKeyStatus?: (guildId: string, rejected: boolean) => void;
   }) {
     this.devin = options.devin;
     this.store = options.store;
     this.chat = options.chat;
     this.ignorePrefix = options.ignorePrefix;
+    this.onKeyStatus = options.onKeyStatus ?? (() => {});
   }
 
   async start(request: StartRequest): Promise<StartResult> {
@@ -308,10 +314,16 @@ export class Bridge {
         }
         await this.sync(row);
         this.transientFailures.delete(row.taskId);
+        if (!this.acceptedKeys.has(row.guildId)) {
+          this.acceptedKeys.add(row.guildId);
+          this.onKeyStatus(row.guildId, false);
+        }
       } catch (error) {
         const devin = row.guildId ? this.devin(row.guildId) : null;
         if (row.guildId && devin && isKeyRejected(error)) {
           this.rejectedKeys.set(row.guildId, devin);
+          this.acceptedKeys.delete(row.guildId);
+          this.onKeyStatus(row.guildId, true);
           console.error(
             `Devin rejected the API key of server ${row.guildId}; its tasks aren't polled until a new key is saved:`,
             error

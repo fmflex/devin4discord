@@ -28,6 +28,8 @@ export type DevinSettings = {
   /** Discord user ID -> Devin user ID, so those users' tasks run as them. */
   userMap: Record<string, string>;
   updatedAt: number;
+  /** When Devin last rejected this key (401) while syncing tasks; null if it works or wasn't tried. */
+  keyRejectedAt: number | null;
 };
 
 /** The GitHub token `/devin merge` uses. */
@@ -153,6 +155,7 @@ export class GuildStore {
           default_repos: string;
           user_map: string;
           updated_at: number;
+          key_rejected_at: number | null;
         }
       | undefined;
     return raw
@@ -162,12 +165,13 @@ export class GuildStore {
           orgId: raw.org_id,
           defaultRepos: JSON.parse(raw.default_repos) as string[],
           userMap: JSON.parse(raw.user_map) as Record<string, string>,
-          updatedAt: raw.updated_at
+          updatedAt: raw.updated_at,
+          keyRejectedAt: raw.key_rejected_at
         }
       : null;
   }
 
-  saveDevin(guildId: string, devin: Omit<DevinSettings, 'updatedAt'>) {
+  saveDevin(guildId: string, devin: Omit<DevinSettings, 'updatedAt' | 'keyRejectedAt'>) {
     this.ensure(guildId);
     this.db
       .prepare(
@@ -179,7 +183,8 @@ export class GuildStore {
            org_id = excluded.org_id,
            default_repos = excluded.default_repos,
            user_map = excluded.user_map,
-           updated_at = excluded.updated_at`
+           updated_at = excluded.updated_at,
+           key_rejected_at = null`
       )
       .run(
         guildId,
@@ -203,6 +208,13 @@ export class GuildStore {
     this.db
       .prepare('update guild_devin set user_map = ?, updated_at = ? where guild_id = ?')
       .run(JSON.stringify(userMap), Math.max(Date.now(), devin.updatedAt + 1), guildId);
+  }
+
+  /** Records whether Devin rejects the saved key. Leaves `updated_at` alone, so the cached client is kept. */
+  setDevinKeyRejected(guildId: string, rejected: boolean, at = Date.now()) {
+    this.db
+      .prepare('update guild_devin set key_rejected_at = ? where guild_id = ?')
+      .run(rejected ? at : null, guildId);
   }
 
   clearDevin(guildId: string) {

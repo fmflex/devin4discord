@@ -82,8 +82,13 @@ function setup() {
     }
   };
   const store = new TaskStore(openDatabase(':memory:'));
-  const bridge = new Bridge({ devin: (guildId) => (guildId === 'g1' ? devin : null), store, chat, ignorePrefix: '//' });
-  return { bridge, store, sent, members, threads, threadsOnMessage, started, forwarded, updates, polled, controls, deleted };
+  let current = devin;
+  /** Like saving new Devin settings: the resolver hands out a new client. */
+  const replaceKey = () => {
+    current = { ...devin };
+  };
+  const bridge = new Bridge({ devin: (guildId) => (guildId === 'g1' ? current : null), store, chat, ignorePrefix: '//' });
+  return { bridge, store, sent, members, threads, threadsOnMessage, started, forwarded, updates, polled, replaceKey, controls, deleted };
 }
 
 const opener = { discordId: '10', name: 'Admin' };
@@ -242,7 +247,7 @@ test('brief Devin API outages are retried quietly and only logged as errors when
   }
 });
 
-test('a rejected Devin key is logged once per server and stops polling its other tasks until it works again', async () => {
+test('a rejected Devin key is logged once and its server is not polled again until a new key is saved', async () => {
   const t = setup();
   await t.bridge.start({ kind: 'prompt', ...base, channelId: 'chan', task: 'a', attachments: [] });
   await t.bridge.start({ kind: 'prompt', ...base, channelId: 'chan', task: 'b', attachments: [] });
@@ -254,15 +259,16 @@ test('a rejected Devin key is logged once per server and stops polling its other
   try {
     await t.bridge.syncAll();
     await t.bridge.syncAll();
+    await t.bridge.syncAll();
     assert.equal(errors.length, 1);
-    assert.equal(t.polled.length, 2);
+    assert.deepEqual(t.polled, ['task-1']);
     assert.equal(t.store.active().length, 2);
+    t.replaceKey();
     t.updates.set('task-1', update({}));
     t.updates.set('task-2', update({}));
     await t.bridge.syncAll();
-    t.updates.set('task-1', rejected);
-    await t.bridge.syncAll();
-    assert.equal(errors.length, 2);
+    assert.deepEqual(t.polled, ['task-1', 'task-1', 'task-2']);
+    assert.equal(errors.length, 1);
   } finally {
     console.error = originalError;
   }

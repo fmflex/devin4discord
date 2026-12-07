@@ -103,8 +103,11 @@ export class Bridge {
   private readonly syncing = new Set<string>();
   /** Consecutive transient sync failures per task, so a brief Devin API outage isn't logged as an error. */
   private readonly transientFailures = new Map<string, number>();
-  /** Servers whose Devin key was rejected (401); logged once, cleared when a sync in the server succeeds. */
-  private readonly rejectedKeys = new Set<string>();
+  /**
+   * Each server's Devin client whose key was rejected (401). Its tasks aren't polled until the resolver
+   * returns a different client, i.e. a new key or settings were saved.
+   */
+  private readonly rejectedKeys = new Map<string, DevinApi>();
 
   constructor(options: {
     devin: DevinResolver;
@@ -285,10 +288,8 @@ export class Bridge {
   }
 
   async syncAll() {
-    // A rejected key fails every task in its server the same way: after one 401, skip the rest this pass.
-    const rejectedThisPass = new Set<string>();
     for (const row of this.store.active()) {
-      if (row.guildId && rejectedThisPass.has(row.guildId)) continue;
+      if (row.guildId && this.keyRejected(row.guildId)) continue;
       try {
         if (!row.guildId || !this.devin(row.guildId)) {
           // No server or no Devin key: sync can never run, so stop counting it as active.
@@ -304,17 +305,14 @@ export class Bridge {
         }
         await this.sync(row);
         this.transientFailures.delete(row.taskId);
-        this.rejectedKeys.delete(row.guildId);
       } catch (error) {
-        if (row.guildId && isKeyRejected(error)) {
-          rejectedThisPass.add(row.guildId);
-          if (!this.rejectedKeys.has(row.guildId)) {
-            this.rejectedKeys.add(row.guildId);
-            console.error(
-              `Devin rejected the API key of server ${row.guildId}; its tasks wait until a new key is saved:`,
-              error
-            );
-          }
+        const devin = row.guildId ? this.devin(row.guildId) : null;
+        if (row.guildId && devin && isKeyRejected(error)) {
+          this.rejectedKeys.set(row.guildId, devin);
+          console.error(
+            `Devin rejected the API key of server ${row.guildId}; its tasks aren't polled until a new key is saved:`,
+            error
+          );
           continue;
         }
         if (isTransient(error)) {
@@ -328,6 +326,15 @@ export class Bridge {
         console.error(`Syncing task ${row.taskId} failed:`, error);
       }
     }
+  }
+
+  /** True while the server's current Devin client is the one whose key was rejected. */
+  private keyRejected(guildId: string) {
+    const rejected = this.rejectedKeys.get(guildId);
+    if (!rejected) return false;
+    if (rejected === this.devin(guildId)) return true;
+    this.rejectedKeys.delete(guildId);
+    return false;
   }
 
   /** Relays new Devin messages, PRs and status changes into the thread. */

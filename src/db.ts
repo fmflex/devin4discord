@@ -160,7 +160,10 @@ export const MIGRATIONS: string[] = [
      updated_at integer not null
    );`,
   // 11: MCP tool groups a server switched off, comma-separated.
-  `alter table guilds add column mcp_disabled_tools text not null default '';`
+  `alter table guilds add column mcp_disabled_tools text not null default '';`,
+  // 12: when Devin or the thread last did something, so idle tasks stop being polled.
+  `alter table tasks add column activity_at integer not null default 0;
+   update tasks set activity_at = created_at;`
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

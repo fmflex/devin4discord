@@ -20,6 +20,9 @@ import { controlId } from './triggers.ts';
 /** Polls in a row a task may hit 429/5xx from Devin before it's logged as an error. */
 const TRANSIENT_FAILURES_BEFORE_ERROR = 3;
 
+/** A task that isn't working and has had no activity this long stops being polled until the next reply. */
+export const IDLE_STOP_MS = 7 * 24 * 60 * 60 * 1000;
+
 function isTransient(error: unknown) {
   return error instanceof DevinApiError && (error.status === 429 || error.status >= 500);
 }
@@ -261,9 +264,9 @@ export class Bridge {
       await devin.unarchive(row.taskId).catch((error) => {
         console.error(`Unarchiving task ${row.taskId} failed:`, error);
       });
-      this.store.update(row.taskId, { sleptBy: null, active: true });
-    } else if (!row.active) {
-      this.store.update(row.taskId, { active: true });
+      this.store.update(row.taskId, { sleptBy: null, active: true, activityAt: Date.now() });
+    } else {
+      this.store.update(row.taskId, { active: true, activityAt: Date.now() });
     }
     return true;
   }
@@ -318,6 +321,7 @@ export class Bridge {
     try {
       const update = await devin.getUpdate(row.taskId, row.cursor);
       const known = new Set(row.pullRequests);
+      const changed = update.messages.length > 0 || update.stateLabel !== row.stateLabel;
       const pullRequests = [...row.pullRequests];
       for (const message of update.messages) {
         // A new PR Devin links in its own message is announced by pinging on that message.
@@ -345,10 +349,17 @@ export class Bridge {
       // Stopped while this sync was in flight: don't revive it.
       if (this.store.byId(row.taskId)?.stoppedBy) return update;
       if (announcement) await this.post(row.threadId, announcement, row.openerId);
+      const now = Date.now();
+      const activityAt = changed || pullRequests.length > row.pullRequests.length ? now : row.activityAt;
+      const idle = update.state !== 'working' && now - activityAt >= IDLE_STOP_MS;
+      if (idle && !isFinalState(update.state)) {
+        console.log(`Task ${row.taskId} stopped syncing: no activity since ${new Date(activityAt).toISOString()}.`);
+      }
       this.store.update(row.taskId, {
         cursor: update.cursor,
         stateLabel: update.stateLabel,
-        active: !isFinalState(update.state)
+        active: !isFinalState(update.state) && !idle,
+        activityAt
       });
       return update;
     } finally {

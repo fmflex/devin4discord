@@ -16,6 +16,8 @@ export type TaskRow = {
   stoppedBy: string | null;
   /** Discord ID of whoever put the task to sleep; cleared when a reply wakes it. */
   sleptBy: string | null;
+  /** Last new Devin message, PR or state change, or reply in the thread. */
+  activityAt: number;
   createdAt: number;
   updatedAt: number;
 };
@@ -34,6 +36,7 @@ type Raw = {
   active: number;
   stopped_by: string | null;
   slept_by: string | null;
+  activity_at: number;
   created_at: number;
   updated_at: number;
 };
@@ -53,6 +56,7 @@ function fromRaw(raw: Raw): TaskRow {
     active: raw.active === 1,
     stoppedBy: raw.stopped_by,
     sleptBy: raw.slept_by,
+    activityAt: raw.activity_at,
     createdAt: raw.created_at,
     updatedAt: raw.updated_at
   };
@@ -64,7 +68,7 @@ export type NewTask = Pick<
 > & { guildId: string; mcpKeyHash?: string | null };
 
 export type TaskPatch = Partial<
-  Pick<TaskRow, 'stateLabel' | 'cursor' | 'pullRequests' | 'active' | 'guildId' | 'stoppedBy' | 'sleptBy'>
+  Pick<TaskRow, 'stateLabel' | 'cursor' | 'pullRequests' | 'active' | 'guildId' | 'stoppedBy' | 'sleptBy' | 'activityAt'>
 >;
 
 /** Links Devin sessions to Discord threads. */
@@ -79,8 +83,8 @@ export class TaskStore {
     const now = Date.now();
     this.db
       .prepare(
-        `insert into tasks (task_id, agent, guild_id, thread_id, source_message_id, opener_id, title, url, mcp_key_hash, created_at, updated_at)
-         values (?, 'devin', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `insert into tasks (task_id, agent, guild_id, thread_id, source_message_id, opener_id, title, url, mcp_key_hash, activity_at, created_at, updated_at)
+         values (?, 'devin', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         task.taskId,
@@ -91,6 +95,7 @@ export class TaskStore {
         task.title,
         task.url,
         task.mcpKeyHash ?? null,
+        now,
         now,
         now
       );
@@ -196,6 +201,10 @@ export class TaskStore {
     if (patch.sleptBy !== undefined) {
       sets.push('slept_by = ?');
       values.push(patch.sleptBy);
+    }
+    if (patch.activityAt !== undefined) {
+      sets.push('activity_at = ?');
+      values.push(patch.activityAt);
     }
     sets.push('updated_at = ?');
     values.push(Date.now(), taskId);

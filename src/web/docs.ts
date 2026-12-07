@@ -62,6 +62,7 @@ const SECTIONS: Section[] = [
     id: 'stop-sleep',
     title: 'Stop and sleep',
     body: html`<p><strong>Sleep</strong> pauses Devin. The next reply in the thread wakes it up where it left off. Use it when you're waiting on something and don't want it to keep running.</p>
+      <p>A task that isn't working and has had no new messages from Devin or replies for 7 days stops being checked. Reply in its thread to pick it back up.</p>
       <p><strong>Stop</strong> ends the Devin session for good. The thread stays, but stops syncing.</p>
       <p>Use the <strong>Stop</strong> / <strong>Sleep</strong> buttons on the bot's first message in the thread, <code>@Devin stop</code> / <code>@Devin sleep</code>, or <code>/devin stop</code> / <code>/devin sleep</code>. The bot says who did it in the thread and in the audit log.</p>
       <p>The person who started a task can always stop or sleep it. Anyone else needs <strong>Manage tasks</strong>.</p>`

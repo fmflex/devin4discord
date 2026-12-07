@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Bridge, type ChatPort } from '../src/bridge.ts';
+import { Bridge, IDLE_STOP_MS, type ChatPort } from '../src/bridge.ts';
 import { openDatabase } from '../src/db.ts';
 import { DevinApiError, type DevinApi, type StartTaskInput, type TaskUpdate } from '../src/devin.ts';
 import { TaskStore } from '../src/store.ts';
@@ -238,6 +238,37 @@ test('brief Devin API outages are retried quietly and only logged as errors when
     console.error = originalError;
     console.warn = originalWarn;
   }
+});
+
+test('a task idle for a week stops being polled unless Devin is working, and a reply resumes it', async () => {
+  const t = setup();
+  await t.bridge.start({ kind: 'prompt', ...base, channelId: 'chan', task: 'a', attachments: [] });
+  await t.bridge.start({ kind: 'prompt', ...base, channelId: 'chan', task: 'b', attachments: [] });
+  const old = Date.now() - IDLE_STOP_MS - 1000;
+  t.updates.set('task-1', update({ state: 'waiting', stateLabel: 'waiting for a reply' }));
+  t.updates.set('task-2', update({}));
+  await t.bridge.syncAll();
+  for (const id of ['task-1', 'task-2']) t.store.update(id, { activityAt: old });
+  const originalLog = console.log;
+  console.log = () => {};
+  try {
+    await t.bridge.syncAll();
+  } finally {
+    console.log = originalLog;
+  }
+  assert.deepEqual(t.store.active().map((row) => row.taskId), ['task-2']);
+  assert.equal(t.store.byId('task-1')?.stateLabel, 'waiting for a reply');
+
+  t.updates.set('task-2', update({ state: 'waiting', stateLabel: 'waiting for a reply' }));
+  await t.bridge.syncAll();
+  assert.ok(t.store.byId('task-2')!.active, 'a state change is activity');
+
+  assert.equal(await t.bridge.forward('thread-1', opener, 'still there?', []), true);
+  assert.ok(t.store.byId('task-1')!.active);
+  t.sent.length = 0;
+  await t.bridge.syncAll();
+  assert.ok(t.store.byId('task-1')!.active, 'the reply counts as activity');
+  assert.deepEqual(t.sent, []);
 });
 
 test('a task whose thread was deleted stops being polled, even with nothing new to post', async () => {

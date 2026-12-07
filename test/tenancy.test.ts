@@ -108,6 +108,7 @@ test('migrations keep starter tasks and are idempotent', () => {
   assert.equal((db.prepare('pragma user_version').get() as { user_version: number }).user_version, SCHEMA_VERSION);
   const tasks = new TaskStore(db);
   const old = tasks.byThread('thread-1');
+  assert.equal(old?.activityAt, 1);
   assert.equal(old?.title, 'Old task');
   assert.equal(old?.guildId, null);
   assert.deepEqual(tasks.withoutGuild().map((row) => row.taskId), ['devin-1']);
